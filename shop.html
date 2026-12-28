@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>コープこうべ 店舗コード判定</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; background: #f0f2f5; color: #333; }
+    .container { max-width: 450px; margin: 0 auto; }
+    h2 { text-align: center; font-size: 19px; margin: 8px 0 6px; color: #111; }
+    .status { text-align: center; font-size: 12px; color: #666; margin-bottom: 16px; }
+    .gps-btn {
+      width: 100%; padding: 18px; font-size: 18px; font-weight: bold;
+      background: #007aff; color: #fff; border: none; border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0, 122, 255, 0.3); cursor: pointer;
+    }
+    .gps-btn:active { background: #005bb5; transform: scale(0.99); }
+    .gps-btn:disabled { background: #a0c4ff; box-shadow: none; }
+
+    .card {
+      margin-top: 20px; padding: 24px 16px; background: #fff;
+      border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); text-align: center;
+    }
+    .in-range-badge { display: inline-block; padding: 4px 12px; background: #e6f4ea; color: #137333; font-size: 13px; font-weight: bold; border-radius: 20px; margin-bottom: 10px; }
+    .out-range-badge { display: inline-block; padding: 4px 12px; background: #fce8e6; color: #c5221f; font-size: 13px; font-weight: bold; border-radius: 20px; margin-bottom: 10px; }
+    .shop-code { font-size: 48px; font-weight: 800; color: #111; letter-spacing: 2px; margin: 4px 0; }
+    .shop-name { font-size: 22px; font-weight: bold; color: #222; margin-bottom: 12px; }
+    .nearest-info { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee; font-size: 13px; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>コープこうべ 店舗判定</h2>
+    <div id="master-status" class="status">店舗データを読み込み中...</div>
+
+    <button type="button" id="check-btn" class="gps-btn" onclick="checkCurrentShop()" disabled>
+      📍 現在地から店舗を判定
+    </button>
+
+    <div id="result-area"></div>
+  </div>
+
+  <script>
+    // ★ここに新しいスプレッドシートで発行したGASのウェブアプリURLを貼り付けてください
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwmwS4e6B92rIXtqYer3-KP7u0fT8fDLYCAWxsJjzc3kmIHDPQVxLjb_0eZYFmAwiGF/exec";
+
+    const RADIUS_LIMIT_METERS = 150; // 判定基準：半径150m以内
+    let shopList = [];
+
+    // 起動時に全店舗の座標データを読み込む
+    window.onload = function() {
+      fetch(GAS_API_URL)
+        .then(res => res.json())
+        .then(data => {
+          if (data.status === "success" && data.shops) {
+            shopList = data.shops;
+            document.getElementById("master-status").textContent = `● 待機中（登録店舗: ${shopList.length}店）`;
+            document.getElementById("check-btn").disabled = false;
+          } else {
+            document.getElementById("master-status").textContent = "店舗データの読み込みに失敗しました";
+          }
+        })
+        .catch(() => {
+          document.getElementById("master-status").textContent = "通信エラーが発生しました";
+        });
+    };
+
+    // ボタンを押して現在地を取得・判定
+    function checkCurrentShop() {
+      const btn = document.getElementById("check-btn");
+      const resultArea = document.getElementById("result-area");
+
+      if (!navigator.geolocation) {
+        resultArea.innerHTML = `<div class="card">この端末は位置情報に対応していません</div>`;
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "📡 現在地を取得中...";
+      resultArea.innerHTML = `<div class="card" style="color:#666;">GPSで位置を測定しています...</div>`;
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const userLat = pos.coords.latitude;
+          const userLng = pos.coords.longitude;
+          findNearestShop(userLat, userLng);
+          btn.disabled = false;
+          btn.textContent = "📍 現在地から店舗を判定";
+        },
+        (err) => {
+          let msg = "位置情報を取得できませんでした。";
+          if (err.code === 1) msg = "位置情報の利用が許可されていません。iPhoneの設定＞プライバシー＞位置情報サービス＞Safari を確認してください。";
+          resultArea.innerHTML = `<div class="card" style="color:#c5221f;">${msg}</div>`;
+          btn.disabled = false;
+          btn.textContent = "📍 現在地から店舗を判定";
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    // 2点間の距離（メートル）を計算（ヒュベニの公式簡易版）
+    function calcDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = deg => deg * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // 距離フォーマット（1000m以上はkm表示）
+    function formatDistance(meters) {
+      if (meters < 1000) return `約 ${Math.round(meters)}m`;
+      return `約 ${(meters / 1000).toFixed(2)}km`;
+    }
+
+    // 最寄り店舗の判定と表示
+    function findNearestShop(userLat, userLng) {
+      if (shopList.length === 0) return;
+
+      let nearest = null;
+      let minDistance = Infinity;
+
+      for (let i = 0; i < shopList.length; i++) {
+        const shop = shopList[i];
+        const dist = calcDistanceMeters(userLat, userLng, shop.lat, shop.lng);
+        if (dist < minDistance) {
+          minDistance = dist;
+          nearest = shop;
+        }
+      }
+
+      const resultArea = document.getElementById("result-area");
+      const distText = formatDistance(minDistance);
+
+      if (minDistance <= RADIUS_LIMIT_METERS) {
+        // 半径150m以内：所属コードと店舗名を大きく表示
+        resultArea.innerHTML = `
+          <div class="card">
+            <div class="in-range-badge">✅ 店舗エリア内（150m以内）</div>
+            <div class="shop-code">${nearest.code}</div>
+            <div class="shop-name">${nearest.name}</div>
+            <div class="nearest-info">最寄り店舗：${nearest.name}（距離：${distText}）</div>
+          </div>
+        `;
+      } else {
+        // 半径150mより遠い場合：範囲外表示＋最寄り店舗名と距離を参考表示
+        resultArea.innerHTML = `
+          <div class="card">
+            <div class="out-range-badge">店舗エリア外（150m以上離れています）</div>
+            <div style="font-size:15px; color:#555; margin: 10px 0;">現在地はコープこうべの店舗内ではありません</div>
+            <div class="nearest-info">
+              【参考】一番近い店舗<br>
+              <strong style="font-size:16px; color:#222;">${nearest.name}</strong>（コード: ${nearest.code}）<br>
+              現在地からの距離：<strong>${distText}</strong>
+            </div>
+          </div>
+        `;
+      }
+    }
+  </script>
+</body>
+</html>
