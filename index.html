@@ -24,14 +24,24 @@
     .in-range-badge { display: inline-block; padding: 4px 12px; background: #e6f4ea; color: #137333; font-size: 13px; font-weight: bold; border-radius: 20px; margin-bottom: 10px; }
     .out-range-badge { display: inline-block; padding: 4px 12px; background: #fce8e6; color: #c5221f; font-size: 13px; font-weight: bold; border-radius: 20px; margin-bottom: 10px; }
     .shop-code { font-size: 48px; font-weight: 800; color: #111; letter-spacing: 2px; margin: 4px 0; }
-    .shop-name { font-size: 22px; font-weight: bold; color: #222; margin-bottom: 12px; }
+    .shop-name { font-size: 22px; font-weight: bold; color: #222; margin-bottom: 14px; }
+
+    .staff-box {
+      background: #f8f9fa; border-radius: 10px; padding: 12px 14px;
+      margin: 12px 0; text-align: left; border: 1px solid #e9ecef;
+    }
+    .staff-row { display: flex; align-items: baseline; padding: 4px 0; font-size: 15px; }
+    .staff-row + .staff-row { border-top: 1px dashed #dee2e6; margin-top: 4px; padding-top: 8px; }
+    .staff-label { width: 95px; font-size: 13px; color: #666; font-weight: bold; flex-shrink: 0; }
+    .staff-value { font-weight: bold; color: #111; font-size: 16px; }
+
     .nearest-info { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee; font-size: 13px; color: #666; }
   </style>
 </head>
 <body>
   <div class="container">
     <h2>コープこうべ 店舗判定</h2>
-    <div id="master-status" class="status">店舗データを読み込み中...</div>
+    <div id="master-status" class="status">店舗・担当者データを読み込み中...</div>
 
     <button type="button" id="check-btn" class="gps-btn" onclick="checkCurrentShop()" disabled>
       📍 現在地から店舗を判定
@@ -41,13 +51,12 @@
   </div>
 
   <script>
-    // ★ここに新しいスプレッドシートで発行したGASのウェブアプリURLを貼り付けてください
-    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwmwS4e6B92rIXtqYer3-KP7u0fT8fDLYCAWxsJjzc3kmIHDPQVxLjb_0eZYFmAwiGF/exec";
+    // ★ここにGASのウェブアプリURL（末尾が /exec のもの）を貼り付けてください
+    const GAS_API_URL = "ここにGASのURLを貼り付け";
 
-    const RADIUS_LIMIT_METERS = 150; // 判定基準：半径150m以内
+    const RADIUS_LIMIT_METERS = 150;
     let shopList = [];
 
-    // 起動時に全店舗の座標データを読み込む
     window.onload = function() {
       fetch(GAS_API_URL)
         .then(res => res.json())
@@ -57,7 +66,7 @@
             document.getElementById("master-status").textContent = `● 待機中（登録店舗: ${shopList.length}店）`;
             document.getElementById("check-btn").disabled = false;
           } else {
-            document.getElementById("master-status").textContent = "店舗データの読み込みに失敗しました";
+            document.getElementById("master-status").textContent = "データの読み込みに失敗しました";
           }
         })
         .catch(() => {
@@ -65,7 +74,6 @@
         });
     };
 
-    // ボタンを押して現在地を取得・判定
     function checkCurrentShop() {
       const btn = document.getElementById("check-btn");
       const resultArea = document.getElementById("result-area");
@@ -81,9 +89,7 @@
 
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          const userLat = pos.coords.latitude;
-          const userLng = pos.coords.longitude;
-          findNearestShop(userLat, userLng);
+          findNearestShop(pos.coords.latitude, pos.coords.longitude);
           btn.disabled = false;
           btn.textContent = "📍 現在地から店舗を判定";
         },
@@ -98,7 +104,6 @@
       );
     }
 
-    // 2点間の距離（メートル）を計算（ヒュベニの公式簡易版）
     function calcDistanceMeters(lat1, lng1, lat2, lng2) {
       const R = 6371000;
       const toRad = deg => deg * Math.PI / 180;
@@ -110,13 +115,28 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    // 距離フォーマット（1000m以上はkm表示）
     function formatDistance(meters) {
       if (meters < 1000) return `約 ${Math.round(meters)}m`;
       return `約 ${(meters / 1000).toFixed(2)}km`;
     }
 
-    // 最寄り店舗の判定と表示
+    function buildStaffHtml(shop) {
+      const toukatsu = shop.toukatsu || "（登録なし）";
+      const manager = shop.manager || "（登録なし）";
+      return `
+        <div class="staff-box">
+          <div class="staff-row">
+            <span class="staff-label">統括</span>
+            <span class="staff-value">${toukatsu}</span>
+          </div>
+          <div class="staff-row">
+            <span class="staff-label">マネジャー</span>
+            <span class="staff-value">${manager}</span>
+          </div>
+        </div>
+      `;
+    }
+
     function findNearestShop(userLat, userLng) {
       if (shopList.length === 0) return;
 
@@ -136,17 +156,16 @@
       const distText = formatDistance(minDistance);
 
       if (minDistance <= RADIUS_LIMIT_METERS) {
-        // 半径150m以内：所属コードと店舗名を大きく表示
         resultArea.innerHTML = `
           <div class="card">
             <div class="in-range-badge">✅ 店舗エリア内（150m以内）</div>
             <div class="shop-code">${nearest.code}</div>
             <div class="shop-name">${nearest.name}</div>
+            ${buildStaffHtml(nearest)}
             <div class="nearest-info">最寄り店舗：${nearest.name}（距離：${distText}）</div>
           </div>
         `;
       } else {
-        // 半径150mより遠い場合：範囲外表示＋最寄り店舗名と距離を参考表示
         resultArea.innerHTML = `
           <div class="card">
             <div class="out-range-badge">店舗エリア外（150m以上離れています）</div>
@@ -155,6 +174,7 @@
               【参考】一番近い店舗<br>
               <strong style="font-size:16px; color:#222;">${nearest.name}</strong>（コード: ${nearest.code}）<br>
               現在地からの距離：<strong>${distText}</strong>
+              ${buildStaffHtml(nearest)}
             </div>
           </div>
         `;
