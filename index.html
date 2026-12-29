@@ -17,8 +17,13 @@
     .gps-btn:active { background: #005bb5; transform: scale(0.99); }
     .gps-btn:disabled { background: #a0c4ff; box-shadow: none; }
 
+    .multi-notice {
+      margin-top: 16px; padding: 10px 12px; background: #e8f0fe; color: #1967d2;
+      border-radius: 10px; text-align: center; font-size: 14px; font-weight: bold;
+    }
+
     .card {
-      margin-top: 20px; padding: 24px 16px; background: #fff;
+      margin-top: 16px; padding: 22px 16px; background: #fff;
       border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); text-align: center;
     }
     .in-range-badge { display: inline-block; padding: 4px 12px; background: #e6f4ea; color: #137333; font-size: 13px; font-weight: bold; border-radius: 20px; margin-bottom: 10px; }
@@ -54,7 +59,7 @@
     // ★ここにGASのウェブアプリURL（末尾が /exec のもの）を貼り付けてください
     const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwmwS4e6B92rIXtqYer3-KP7u0fT8fDLYCAWxsJjzc3kmIHDPQVxLjb_0eZYFmAwiGF/exec";
 
-    const RADIUS_LIMIT_METERS = 150;
+    const RADIUS_LIMIT_METERS = 150; // 判定基準：半径150m以内
     let shopList = [];
 
     window.onload = function() {
@@ -89,7 +94,7 @@
 
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          findNearestShop(pos.coords.latitude, pos.coords.longitude);
+          findShops(pos.coords.latitude, pos.coords.longitude);
           btn.disabled = false;
           btn.textContent = "📍 現在地から店舗を判定";
         },
@@ -137,35 +142,47 @@
       `;
     }
 
-    function findNearestShop(userLat, userLng) {
+    function findShops(userLat, userLng) {
       if (shopList.length === 0) return;
 
-      let nearest = null;
-      let minDistance = Infinity;
+      // 全店舗との距離を計算し、近い順に並べ替える
+      const shopsWithDistance = shopList
+        .map(shop => ({
+          ...shop,
+          distance: calcDistanceMeters(userLat, userLng, shop.lat, shop.lng)
+        }))
+        .sort((a, b) => a.distance - b.distance);
 
-      for (let i = 0; i < shopList.length; i++) {
-        const shop = shopList[i];
-        const dist = calcDistanceMeters(userLat, userLng, shop.lat, shop.lng);
-        if (dist < minDistance) {
-          minDistance = dist;
-          nearest = shop;
-        }
-      }
-
+      // 半径150m以内の店舗をすべて抽出
+      const inRangeShops = shopsWithDistance.filter(s => s.distance <= RADIUS_LIMIT_METERS);
       const resultArea = document.getElementById("result-area");
-      const distText = formatDistance(minDistance);
 
-      if (minDistance <= RADIUS_LIMIT_METERS) {
-        resultArea.innerHTML = `
-          <div class="card">
-            <div class="in-range-badge">✅ 店舗エリア内（150m以内）</div>
-            <div class="shop-code">${nearest.code}</div>
-            <div class="shop-name">${nearest.name}</div>
-            ${buildStaffHtml(nearest)}
-            <div class="nearest-info">最寄り店舗：${nearest.name}（距離：${distText}）</div>
-          </div>
-        `;
+      if (inRangeShops.length > 0) {
+        // 複数ある場合は案内バナーを表示
+        let html = "";
+        if (inRangeShops.length > 1) {
+          html += `<div class="multi-notice">📍 150m以内に ${inRangeShops.length} 店舗見つかりました（近い順）</div>`;
+        }
+
+        // 150m以内の店舗をすべてカード表示
+        html += inRangeShops.map((shop, index) => {
+          const distText = formatDistance(shop.distance);
+          const rankLabel = (inRangeShops.length > 1 && index === 0) ? "【最寄り】" : "";
+          return `
+            <div class="card">
+              <div class="in-range-badge">✅ 店舗エリア内（${distText}）${rankLabel}</div>
+              <div class="shop-code">${shop.code}</div>
+              <div class="shop-name">${shop.name}</div>
+              ${buildStaffHtml(shop)}
+            </div>
+          `;
+        }).join("");
+
+        resultArea.innerHTML = html;
       } else {
+        // 150m以内に1店舗もない場合は、一番近い1店舗を参考表示
+        const nearest = shopsWithDistance[0];
+        const distText = formatDistance(nearest.distance);
         resultArea.innerHTML = `
           <div class="card">
             <div class="out-range-badge">店舗エリア外（150m以上離れています）</div>
