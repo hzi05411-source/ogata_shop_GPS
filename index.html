@@ -53,7 +53,35 @@
     </button>
 
     <div id="result-area"></div>
+    <!-- ▼ 控えめなフッター（QR共有・コメント送信） ▼ -->
+    <div style="margin: 35px auto 15px; text-align: center; font-size: 12px; color: #888;">
+      <span onclick="openQrModal()" style="cursor: pointer; text-decoration: underline; margin: 0 10px;">📱 共有用QR</span>
+      <span>|</span>
+      <span onclick="openCommentModal()" style="cursor: pointer; text-decoration: underline; margin: 0 10px;">💬 作成者へ連絡</span>
+    </div>
   </div>
+
+  <!-- 共有用QRポップアップ -->
+  <div id="qr-share-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:999; align-items:center; justify-content:center; padding:20px;">
+    <div style="background:#fff; padding:20px; border-radius:12px; max-width:300px; width:100%; text-align:center;">
+      <div style="font-weight:bold; margin-bottom:10px; color:#333;">このアプリの共有QRコード</div>
+      <img id="qr-share-img" src="" alt="QRコード" style="width:200px; height:200px; margin:5px auto; display:block; border:1px solid #eee;">
+      <div style="font-size:11px; color:#666; margin-top:8px;">カメラで読み取ると同じ画面が開きます</div>
+      <button type="button" onclick="document.getElementById('qr-share-modal').style.display='none'" style="margin-top:15px; padding:10px; width:100%; background:#8e8e93; color:#fff; border:none; border-radius:8px; font-weight:bold;">閉じる</button>
+    </div>
+  </div>
+
+  <!-- コメント送信ポップアップ -->
+  <div id="comment-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:999; align-items:center; justify-content:center; padding:20px;">
+    <div style="background:#fff; padding:20px; border-radius:12px; max-width:320px; width:100%; text-align:center;">
+      <div style="font-weight:bold; margin-bottom:8px; color:#333;">作成者へのコメント・要望</div>
+      <textarea id="comment-text" rows="4" placeholder="使いにくい点や追加してほしい機能などがあればご記入ください" style="width:100%; box-sizing:border-box; padding:10px; font-size:14px; border:1px solid #ccc; border-radius:8px; resize:none;"></textarea>
+      <div id="comment-status" style="font-size:12px; margin-top:6px; font-weight:bold;"></div>
+      <button type="button" id="send-comment-btn" onclick="sendAuthorComment()" style="margin-top:10px; padding:12px; width:100%; background:#007aff; color:#fff; border:none; border-radius:8px; font-weight:bold;">送信する</button>
+      <button type="button" onclick="document.getElementById('comment-modal').style.display='none'" style="margin-top:8px; padding:10px; width:100%; background:#8e8e93; color:#fff; border:none; border-radius:8px; font-weight:bold;">キャンセル</button>
+    </div>
+  </div>
+
 
   <script>
     // ★ここにGASのウェブアプリURL（末尾が /exec のもの）を貼り付けてください
