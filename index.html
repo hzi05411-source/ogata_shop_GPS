@@ -225,6 +225,62 @@
         `;
       }
     }
+   // 共有用QR表示
+    function openQrModal() {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      const qrApi = 'https://' + 'api.' + 'qrserver.com' + '/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(cleanUrl);
+      document.getElementById('qr-share-img').src = qrApi;
+      document.getElementById('qr-share-modal').style.display = 'flex';
+    }
+
+    // コメントモーダル表示
+    function openCommentModal() {
+      document.getElementById('comment-text').value = '';
+      document.getElementById('comment-status').textContent = '';
+      document.getElementById('comment-modal').style.display = 'flex';
+    }
+
+    // コメント送信
+    function sendAuthorComment() {
+      const msg = document.getElementById('comment-text').value.trim();
+      if (!msg) return alert('コメントを入力してください');
+
+      const btn = document.getElementById('send-comment-btn');
+      const status = document.getElementById('comment-status');
+      btn.disabled = true;
+      status.style.color = '#666';
+      status.textContent = '送信中...';
+
+      fetch(GAS_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify({
+          type: "comment",
+          message: msg,
+          appName: document.title
+        })
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === "success") {
+          status.style.color = '#137333';
+          status.textContent = '✅ 送信しました！ありがとうございます。';
+          setTimeout(() => {
+            document.getElementById('comment-modal').style.display = 'none';
+          }, 1500);
+        } else {
+          status.style.color = '#c5221f';
+          status.textContent = 'エラー: ' + data.message;
+        }
+      })
+      .catch(() => {
+        status.style.color = '#c5221f';
+        status.textContent = '通信エラーが発生しました';
+      })
+      .finally(() => {
+        btn.disabled = false;
+      });
+    }
   </script>
 </body>
 </html>
