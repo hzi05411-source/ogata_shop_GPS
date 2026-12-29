@@ -84,26 +84,42 @@
 
 
   <script>
-    // ★ここにGASのウェブアプリURL（末尾が /exec のもの）を貼り付けてください
     const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwmwS4e6B92rIXtqYer3-KP7u0fT8fDLYCAWxsJjzc3kmIHDPQVxLjb_0eZYFmAwiGF/exec";
 
-    const RADIUS_LIMIT_METERS = 150; // 判定基準：半径150m以内
+    const RADIUS_LIMIT_METERS = 150;
+    const CACHE_KEY = "coop_kobe_shops_coords_v1";
     let shopList = [];
 
+    // 起動時：スマホ内キャッシュがあれば0.1秒で即起動し、裏側で店舗座標のみ最新化
     window.onload = function() {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        try {
+          shopList = JSON.parse(cached);
+          if (shopList.length > 0) {
+            document.getElementById("master-status").textContent = `● 待機中（登録拠点: ${shopList.length}件）`;
+            document.getElementById("check-btn").disabled = false;
+          }
+        } catch (e) {}
+      }
+
+      // 裏側（バックグラウンド）で最新の店舗座標データを取得
       fetch(GAS_API_URL)
         .then(res => res.json())
         .then(data => {
           if (data.status === "success" && data.shops) {
             shopList = data.shops;
-            document.getElementById("master-status").textContent = `● 待機中（登録店舗: ${shopList.length}店）`;
+            localStorage.setItem(CACHE_KEY, JSON.stringify(shopList));
+            document.getElementById("master-status").textContent = `● 待機中（登録拠点: ${shopList.length}件）`;
             document.getElementById("check-btn").disabled = false;
-          } else {
+          } else if (shopList.length === 0) {
             document.getElementById("master-status").textContent = "データの読み込みに失敗しました";
           }
         })
         .catch(() => {
-          document.getElementById("master-status").textContent = "通信エラーが発生しました";
+          if (shopList.length === 0) {
+            document.getElementById("master-status").textContent = "通信エラーが発生しました";
+          }
         });
     };
 
@@ -128,7 +144,7 @@
         },
         (err) => {
           let msg = "位置情報を取得できませんでした。";
-          if (err.code === 1) msg = "位置情報の利用が許可されていません。iPhoneの設定＞プライバシー＞位置情報サービス＞Safari を確認してください。";
+          if (err.code === 1) msg = "位置情報の利用が許可されていません。スマホの設定やブラウザのサイト設定から位置情報を許可してください。";
           resultArea.innerHTML = `<div class="card" style="color:#c5221f;">${msg}</div>`;
           btn.disabled = false;
           btn.textContent = "📍 現在地から店舗を判定";
@@ -153,27 +169,48 @@
       return `約 ${(meters / 1000).toFixed(2)}km`;
     }
 
-    function buildStaffHtml(shop) {
-      const toukatsu = shop.toukatsu || "（登録なし）";
-      const manager = shop.manager || "（登録なし）";
+    // 担当者枠の初期HTML（読み込み中表示）
+    function buildStaffPlaceholderHtml(code) {
       return `
-        <div class="staff-box">
-          <div class="staff-row">
-            <span class="staff-label">統括</span>
-            <span class="staff-value">${toukatsu}</span>
-          </div>
-          <div class="staff-row">
-            <span class="staff-label">マネジャー</span>
-            <span class="staff-value">${manager}</span>
-          </div>
+        <div class="staff-box" id="staff-box-${code}">
+          <div style="font-size:13px; color:#666; text-align:center;">⏳ 担当者情報を照会中...</div>
         </div>
       `;
+    }
+
+    // 該当する1店舗の担当者だけをGASから取得して画面に反映（保存はしない）
+    function fetchAndRenderStaff(code) {
+      fetch(`${GAS_API_URL}?code=${encodeURIComponent(code)}`)
+        .then(res => res.json())
+        .then(data => {
+          const box = document.getElementById(`staff-box-${code}`);
+          if (!box) return;
+          if (data.status === "success") {
+            const toukatsu = data.toukatsu || "（登録なし）";
+            const manager = data.manager || "（登録なし）";
+            box.innerHTML = `
+              <div class="staff-row">
+                <span class="staff-label">統括</span>
+                <span class="staff-value">${toukatsu}</span>
+              </div>
+              <div class="staff-row">
+                <span class="staff-label">マネジャー</span>
+                <span class="staff-value">${manager}</span>
+              </div>
+            `;
+          } else {
+            box.innerHTML = `<div style="font-size:13px; color:#c5221f; text-align:center;">担当者情報の取得に失敗しました</div>`;
+          }
+        })
+        .catch(() => {
+          const box = document.getElementById(`staff-box-${code}`);
+          if (box) box.innerHTML = `<div style="font-size:13px; color:#c5221f; text-align:center;">通信エラー</div>`;
+        });
     }
 
     function findShops(userLat, userLng) {
       if (shopList.length === 0) return;
 
-      // 全店舗との距離を計算し、近い順に並べ替える
       const shopsWithDistance = shopList
         .map(shop => ({
           ...shop,
@@ -181,51 +218,52 @@
         }))
         .sort((a, b) => a.distance - b.distance);
 
-      // 半径150m以内の店舗をすべて抽出
       const inRangeShops = shopsWithDistance.filter(s => s.distance <= RADIUS_LIMIT_METERS);
       const resultArea = document.getElementById("result-area");
 
       if (inRangeShops.length > 0) {
-        // 複数ある場合は案内バナーを表示
         let html = "";
         if (inRangeShops.length > 1) {
-          html += `<div class="multi-notice">📍 150m以内に ${inRangeShops.length} 店舗見つかりました（近い順）</div>`;
+          html += `<div class="multi-notice">📍 150m以内に ${inRangeShops.length} 拠点見つかりました（近い順）</div>`;
         }
 
-        // 150m以内の店舗をすべてカード表示
         html += inRangeShops.map((shop, index) => {
           const distText = formatDistance(shop.distance);
           const rankLabel = (inRangeShops.length > 1 && index === 0) ? "【最寄り】" : "";
           return `
             <div class="card">
-              <div class="in-range-badge">✅ 店舗エリア内（${distText}）${rankLabel}</div>
+              <div class="in-range-badge">✅ エリア内（${distText}）${rankLabel}</div>
               <div class="shop-code">${shop.code}</div>
               <div class="shop-name">${shop.name}</div>
-              ${buildStaffHtml(shop)}
+              ${buildStaffPlaceholderHtml(shop.code)}
             </div>
           `;
         }).join("");
 
         resultArea.innerHTML = html;
+        // ヒットした店舗分だけ担当者を取得
+        inRangeShops.forEach(shop => fetchAndRenderStaff(shop.code));
       } else {
-        // 150m以内に1店舗もない場合は、一番近い1店舗を参考表示
         const nearest = shopsWithDistance[0];
         const distText = formatDistance(nearest.distance);
         resultArea.innerHTML = `
           <div class="card">
-            <div class="out-range-badge">店舗エリア外（150m以上離れています）</div>
-            <div style="font-size:15px; color:#555; margin: 10px 0;">現在地はコープこうべの店舗内ではありません</div>
+            <div class="out-range-badge">エリア外（150m以上離れています）</div>
+            <div style="font-size:15px; color:#555; margin: 10px 0;">現在地は対象施設内ではありません</div>
             <div class="nearest-info">
-              【参考】一番近い店舗<br>
+              【参考】一番近い拠点<br>
               <strong style="font-size:16px; color:#222;">${nearest.name}</strong>（コード: ${nearest.code}）<br>
               現在地からの距離：<strong>${distText}</strong>
-              ${buildStaffHtml(nearest)}
+              ${buildStaffPlaceholderHtml(nearest.code)}
             </div>
           </div>
         `;
+        // 最寄り1店舗分だけ担当者を取得
+        fetchAndRenderStaff(nearest.code);
       }
     }
-   // 共有用QR表示
+
+    // 共有用QR表示
     function openQrModal() {
       const cleanUrl = window.location.origin + window.location.pathname;
       const qrApi = 'https://' + 'api.' + 'qrserver.com' + '/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(cleanUrl);
@@ -282,5 +320,6 @@
       });
     }
   </script>
+
 </body>
 </html>
